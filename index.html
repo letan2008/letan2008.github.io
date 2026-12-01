@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>谭乐 · 个人主页</title>
+  <title>Tan Le · Personal Homepage</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏀</text></svg>">
-  <meta name="description" content="谭乐的个人主页——软件工程在读，篮球特长生，Hip-Hop 爱好者。凌晨四点的球场，雨后醒来的清晨，都是出发的地方。">
+  <meta name="description" content="Tan Le's personal homepage — software engineering student, basketball player, hip-hop lover. The court at 4 AM and the morning after the rain are both places to set out.">
   <style>
     :root {
       --bg: #f7f7f9;
@@ -38,14 +38,14 @@
     }
     ::selection { background: rgba(85,37,131,0.14); }
 
-    /* ===== 顶部进度条 ===== */
+    /* ===== Scroll progress bar ===== */
     #progress {
       position: fixed; top: 0; left: 0; z-index: 99;
       height: 3px; width: 0;
       background: linear-gradient(90deg, var(--purple), var(--gold));
     }
 
-    /* ===== 导航 ===== */
+    /* ===== Nav ===== */
     nav {
       position: fixed; top: 0; left: 0; right: 0; z-index: 90;
       display: flex; justify-content: space-between; align-items: center;
@@ -72,7 +72,7 @@
     }
     nav .links a:hover { color: var(--ink); }
 
-    /* ===== 主视觉 ===== */
+    /* ===== Hero ===== */
     .hero {
       min-height: 100vh;
       display: flex; flex-direction: column;
@@ -81,7 +81,7 @@
       padding: 110px 24px 72px;
       position: relative;
     }
-    /* 双色氛围光 */
+    /* Ambient glow */
     .hero::before {
       content: ""; position: absolute; inset: 0; pointer-events: none;
       background:
@@ -153,7 +153,7 @@
     .hero .learnmore:hover .arrow { border-color: var(--purple); }
     @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
 
-    /* Hero 入场动画（错落上浮） */
+    /* Hero entrance animations (staggered) */
     @keyframes rise {
       from { opacity: 0; transform: translateY(34px); }
       to   { opacity: 1; transform: translateY(0); }
@@ -164,7 +164,7 @@
     .hero .meta        { animation: rise 0.9s 0.52s var(--ease) both; }
     .hero .learnmore   { animation: rise 0.9s 0.66s var(--ease) both; }
 
-    /* ===== 区块通用 ===== */
+    /* ===== Sections ===== */
     section { max-width: 760px; margin: 0 auto; padding: 96px 24px; }
     .eyebrow {
       text-align: center;
@@ -186,7 +186,7 @@
       margin-bottom: 46px;
     }
 
-    /* ===== 关于我 ===== */
+    /* ===== About ===== */
     .card {
       background: var(--card);
       border: 1px solid var(--line);
@@ -207,7 +207,7 @@
       padding: 0 2px;
     }
 
-    /* ===== 照片 ===== */
+    /* ===== Photo ===== */
     .photo {
       max-width: 560px;
       margin: 24px auto 0;
@@ -219,6 +219,8 @@
     }
     .photo img {
       width: 100%; display: block;
+      aspect-ratio: 1120 / 1493;
+      background: #1c1c22;
       transition: transform 0.6s var(--ease);
     }
     .photo:hover img { transform: scale(1.02); }
@@ -230,7 +232,7 @@
       letter-spacing: 0.05em;
     }
 
-    /* ===== 热爱：双卡片 ===== */
+    /* ===== Passions ===== */
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
     .passion {
       background: var(--card);
@@ -291,7 +293,7 @@
     .hoop .sign { color: #7a5cc9; }
     .rap .sign  { color: var(--blue); }
 
-    /* ===== 引言 ===== */
+    /* ===== Quote ===== */
     .quote-box { text-align: center; position: relative; padding: 24px 0; }
     .quote-box .mark {
       font-size: 88px; font-weight: 700; line-height: 1;
@@ -310,7 +312,7 @@
     }
     .quote-box .cap { color: var(--sub); font-size: 15.5px; letter-spacing: 0.04em; }
 
-    /* ===== 不止于此 ===== */
+    /* ===== More ===== */
     .tags { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
     .tag {
       padding: 11px 26px;
@@ -327,7 +329,7 @@
       color: var(--purple);
     }
 
-    /* ===== 联系我 ===== */
+    /* ===== Contact ===== */
     .contact-list {
       background: var(--card);
       border: 1px solid var(--line);
@@ -354,7 +356,7 @@
     }
     .contact-list a:hover .value::after { transform: translateX(3px); color: var(--purple); }
 
-    /* ===== 页脚 & 回到顶部 ===== */
+    /* ===== Footer & back-to-top ===== */
     footer {
       text-align: center;
       padding: 52px 24px 60px;
@@ -379,7 +381,7 @@
     #top.show { opacity: 1; pointer-events: auto; transform: translateY(0); }
     #top:hover { color: var(--purple); border-color: rgba(85,37,131,0.35); }
 
-    /* ===== 滚动渐显（错落） ===== */
+    /* ===== Scroll reveal (staggered) ===== */
     .reveal {
       opacity: 0; transform: translateY(40px);
       transition: opacity 0.9s var(--ease), transform 0.9s var(--ease);
@@ -387,7 +389,7 @@
     }
     .reveal.on { opacity: 1; transform: translateY(0); }
 
-    /* ===== 移动端 ===== */
+    /* ===== Mobile ===== */
     @media (max-width: 640px) {
       nav { padding-left: 18px; padding-right: 18px; }
       nav .links { gap: 14px; }
@@ -408,126 +410,126 @@
   <div id="progress"></div>
 
   <nav id="nav">
-    <a class="logo" href="#top-of-page">谭<span>乐</span></a>
+    <a class="logo" href="#top-of-page">Tan<span>Le</span></a>
     <div class="links">
-      <a href="#about">关于我</a>
-      <a href="#passion">热爱</a>
-      <a href="#more">不止于此</a>
-      <a href="#contact">联系</a>
+      <a href="#about">About</a>
+      <a href="#passion">Passions</a>
+      <a href="#more">More</a>
+      <a href="#contact">Contact</a>
     </div>
   </nav>
 
-  <!-- 主视觉区 -->
+  <!-- Hero -->
   <header class="hero" id="top-of-page">
     <div class="avatar-ring">
-      <img src="IMG_0623.jpg" alt="谭乐的照片">
+      <img src="IMG_0623.jpg" alt="Photo of Tan Le">
     </div>
-    <h1>你好，我是谭乐。</h1>
-    <p class="sub">软件工程在读 · 篮球特长生 · Hip-Hop 爱好者。</p>
+    <h1>Hi, I'm Tan Le.</h1>
+    <p class="sub">Software Engineering Student · Basketball Player · Hip-Hop Lover.</p>
     <div class="meta">
-      <span class="chip">📍 湖南</span>
-      <span class="chip">born 2008</span>
-      <span class="chip">小镇娃儿，正在路上</span>
+      <span class="chip">📍 Hunan, China</span>
+      <span class="chip">Born in 2008</span>
+      <span class="chip">A small-town kid on his way</span>
     </div>
     <a class="learnmore" href="#about">
-      进一步了解我
+      Learn more about me
       <span class="arrow">↓</span>
     </a>
   </header>
 
-  <!-- 关于我 -->
+  <!-- About -->
   <section id="about">
     <div class="reveal">
       <p class="eyebrow"><b>01</b> · ABOUT ME</p>
-      <h2>关于我。</h2>
-      <p class="lead">从湖南小镇，到软件工程的课堂。</p>
+      <h2>About Me.</h2>
+      <p class="lead">From a small town in Hunan to the world of code.</p>
     </div>
     <div class="card reveal" style="--d: 0.12s">
-      <p>2008 年，我出生在湖南的一座小镇。那里的街道不长，天空却很大，少年时代的想象，都在那片天空下生根。十八岁这年，我走进软件工程的课堂，开始学着把想象写成代码。</p>
-      <p>「<span class="highlight">热爱尝试</span>」是我最想被记住的标签。篮球和说唱，是众多热爱里我最擅长的两样，但远远不是全部——世上有趣的事那么多，我想一样一样去试。小镇教我的第一课，就是别急着给自己下结论。</p>
+      <p>I was born in 2008 in a small town in Hunan, China. The streets there were short, but the sky was wide — all the imagination of my boyhood took root under that sky. At eighteen, I stepped into a software engineering classroom and began learning to turn imagination into code.</p>
+      <p>“<span class="highlight">Willing to try</span>” is the label I want to be remembered by. Basketball and rap are simply the two things I'm best at among many passions — they are far from the whole story. The world is full of interesting things, and I want to try them one by one. The first lesson my small town taught me: never rush to a conclusion about yourself.</p>
     </div>
     <figure class="photo reveal" style="--d: 0.18s">
-      <img src="data:image/webp;base64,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" alt="谭乐的夜景照片">
-      <figcaption>—— 夜色里的少年，正在路上</figcaption>
+      <img id="night-photo" alt="Tan Le in the night">
+      <figcaption>— A kid awake in the night, on his way</figcaption>
     </figure>
   </section>
 
-  <!-- 热爱 -->
+  <!-- Passions -->
   <section id="passion">
     <div class="reveal">
-      <p class="eyebrow"><b>02</b> · PASSION</p>
-      <h2>我的热爱。</h2>
-      <p class="lead">一个属于凌晨四点，一个属于雨后清晨。</p>
+      <p class="eyebrow"><b>02</b> · PASSIONS</p>
+      <h2>My Passions.</h2>
+      <p class="lead">One belongs to 4 AM, the other to the morning after the rain.</p>
     </div>
     <div class="grid">
 
-      <!-- 篮球 · 科比 -->
+      <!-- Basketball · Kobe -->
       <div class="passion hoop reveal" style="--d: 0.08s">
         <div class="passion-head">
           <div class="icon">🏀</div>
           <span class="badge">8 · 24</span>
         </div>
-        <h3>篮球</h3>
+        <h3>Basketball</h3>
         <p class="mini">MAMBA MENTALITY</p>
-        <p>偶像是科比·布莱恩特。「你见过凌晨四点的洛杉矶吗」——这句话我从小记到今天。曼巴精神教我的，从来不只是如何赢球，而是落后时也绝不松掉的那口气。我未必是场上最有天赋的人，但要争取做最不肯认输的那一个。</p>
+        <p>My idol is Kobe Bryant. “Have you ever seen Los Angeles at 4 AM?” — I've carried that question with me since I was a kid. What Mamba Mentality taught me was never just how to win games, but never to let go of my grip even when the score is against us. I may not be the most talented one on the court, but I intend to be the one who refuses to give in.</p>
         <p class="sign">Mamba Forever 💜</p>
       </div>
 
-      <!-- 说唱 · Asen -->
+      <!-- Hip-Hop · Asen -->
       <div class="passion rap reveal" style="--d: 0.2s">
         <div class="passion-head">
           <div class="icon">🎤</div>
-          <span class="badge">雨后醒来</span>
+          <span class="badge">After the Rain</span>
         </div>
-        <h3>说唱</h3>
+        <h3>Hip-Hop</h3>
         <p class="mini">AFTER THE RAIN</p>
-        <p>热爱 Hip-Hop，最喜欢的 Rapper 是 Asen。同样来自小镇的他，曾被欺负、被低估，凭着一腔对说唱最纯粹的热爱，一步步走到了中文说唱的顶流。他的歌里有一种「雨后醒来」的劲——雨会停，天会亮，醒来的娃儿继续向前。每次听，都觉得还能再拼一把。</p>
-        <p class="sign">雨停之后，醒来的少年继续赶路。</p>
+        <p>I love hip-hop, and my favorite rapper is Asen. Also from a small town, he was once bullied and underestimated, yet with nothing but pure love for rap he fought his way to the top of Chinese hip-hop. There's an energy in his music — an energy of waking up after the rain. The rain will stop, the sky will brighten, and the kid wakes up and keeps moving forward. Every time I listen, I feel I can push a little harder.</p>
+        <p class="sign">The rain stops, and the awakened kid keeps walking.</p>
       </div>
 
     </div>
   </section>
 
-  <!-- 引言 -->
+  <!-- Quote -->
   <section>
     <div class="quote-box reveal">
-      <span class="mark">「</span>
-      <p class="big">凌晨四点的球场，雨后醒来的清晨，<br>都是出发的地方。</p>
-      <p class="cap">—— 致永不落幕的曼巴，和雨后醒来的小镇娃儿</p>
+      <span class="mark">“</span>
+      <p class="big">The court at 4 AM, the morning after the rain —<br>both are places to set out.</p>
+      <p class="cap">— To the everlasting Mamba, and the small-town kid awake after the rain</p>
     </div>
   </section>
 
-  <!-- 不止于此 -->
+  <!-- More -->
   <section id="more">
     <div class="reveal">
       <p class="eyebrow"><b>03</b> · MORE</p>
-      <h2>不止于此。</h2>
-      <p class="lead">热爱尝试，正在解锁更多。</p>
+      <h2>More Than This.</h2>
+      <p class="lead">Eager to try, unlocking more every day.</p>
     </div>
     <div class="tags reveal" style="--d: 0.12s">
       <span class="tag">C / C++</span>
       <span class="tag">Python</span>
-      <span class="tag">Web 开发</span>
-      <span class="tag">数据结构</span>
-      <span class="tag">算法</span>
-      <span class="tag">搭建这个网站</span>
+      <span class="tag">Web Development</span>
+      <span class="tag">Data Structures</span>
+      <span class="tag">Algorithms</span>
+      <span class="tag">Building This Website</span>
     </div>
   </section>
 
-  <!-- 联系我 -->
+  <!-- Contact -->
   <section id="contact">
     <div class="reveal">
       <p class="eyebrow"><b>04</b> · CONTACT</p>
-      <h2>联系我。</h2>
-      <p class="lead">很高兴与你相识。</p>
+      <h2>Contact Me.</h2>
+      <p class="lead">Great to meet you.</p>
     </div>
     <div class="contact-list reveal" style="--d: 0.12s">
       <a href="tel:13135041398">
-        <span class="label">电话</span>
+        <span class="label">Phone</span>
         <span class="value">131 3504 1398</span>
       </a>
       <a href="mailto:realletan@outlook.com">
-        <span class="label">邮箱</span>
+        <span class="label">Email</span>
         <span class="value">realletan@outlook.com</span>
       </a>
       <a href="https://github.com/letan2008" target="_blank" rel="noopener">
@@ -537,18 +539,29 @@
     </div>
   </section>
 
-  <footer>© 2026 谭乐 · 设计于湖南 <span class="heart">💜</span></footer>
+  <footer>© 2026 Tan Le · Designed in Hunan <span class="heart">💜</span></footer>
 
-  <button id="top" title="回到顶部" aria-label="回到顶部">↑</button>
+  <button id="top" title="Back to top" aria-label="Back to top">↑</button>
 
   <script>
-    // 滚动渐显（支持错落延迟）
+    // Assemble the full-resolution photo from text parts
+    (async () => {
+      try {
+        const files = ['photo-part1.txt', 'photo-part2.txt', 'photo-part3.txt',
+                       'photo-part4.txt', 'photo-part5.txt', 'photo-part6.txt', 'photo-part7.txt'];
+        const parts = await Promise.all(files.map(f => fetch(f).then(r => r.text())));
+        document.getElementById('night-photo').src =
+          'data:image/webp;base64,' + parts.join('');
+      } catch (e) { /* photo stays hidden if assembly fails */ }
+    })();
+
+    // Scroll reveal (staggered)
     const io = new IntersectionObserver(entries => {
       entries.forEach(e => { if (e.isIntersecting) e.target.classList.add("on"); });
     }, { threshold: 0.12 });
     document.querySelectorAll('.reveal').forEach(el => io.observe(el));
 
-    // 顶部进度条 + 导航毛玻璃 + 回到顶部按钮
+    // Progress bar + frosted nav + back-to-top button
     const progress = document.getElementById('progress');
     const nav = document.getElementById('nav');
     const topBtn = document.getElementById('top');
