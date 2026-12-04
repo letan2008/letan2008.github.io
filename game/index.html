@@ -19,6 +19,7 @@ canvas{display:block;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);to
 .btn{margin-top:6px;padding:14px 44px;border:none;border-radius:980px;font-size:18px;font-weight:700;color:var(--ink);background:linear-gradient(90deg,var(--gold),#f7d774);cursor:pointer;box-shadow:0 8px 24px rgba(253,185,39,.35);transition:transform .2s}
 .btn:hover{transform:translateY(-2px)}
 .btn:active{transform:scale(.96)}
+.btn.ghost{background:transparent;color:#fff;border:2px solid rgba(253,185,39,.6);box-shadow:none}
 #hud{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:space-between;padding:0 22px;color:#fff;z-index:3;pointer-events:none;font-weight:700}
 #hud .box{background:rgba(18,8,31,.55);border:1px solid rgba(253,185,39,.25);padding:6px 16px;border-radius:12px;backdrop-filter:blur(4px);min-width:86px;text-align:center}
 #score{font-size:24px;color:var(--gold)}
@@ -27,6 +28,7 @@ canvas{display:block;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);to
 #timer.hot{color:#ff6b6b;animation:pulse .5s infinite alternate}
 @keyframes pulse{to{transform:scale(1.1)}}
 .big{font-size:60px;font-weight:800;color:var(--gold);line-height:1.1}
+.btnrow{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
 </style>
 </head>
 <body>
@@ -38,15 +40,21 @@ canvas{display:block;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);to
   </div>
   <div class="overlay" id="menu">
     <div class="title">曼巴投篮 <b>· 8 / 24</b></div>
-    <div class="sub">按住屏幕任意位置，向下拖拽瞄准，松手投篮。<br>空心入网 +3 分，擦框入网 +2 分，连续命中触发连击加分。<br>60 秒限时，投出你的曼巴水准。</div>
-    <button class="btn" id="startBtn">开始比赛</button>
+    <div class="sub">按住屏幕向下拖拽瞄准，松手投篮。<br>空心 +3 · 擦板 +3 · 连中 3 球触发<b style="color:#ff8c42">火焰模式</b>得分翻倍。<br>投中金色 8·24 徽章加时 5 秒，篮筐会随分数移动加速。</div>
+    <div class="btnrow">
+      <button class="btn" id="startTimed">限时挑战 60 秒</button>
+      <button class="btn ghost" id="startEndless">无限练习</button>
+    </div>
     <div class="sub" style="font-size:13px" id="bestMenu"></div>
   </div>
   <div class="overlay hidden" id="over">
-    <div class="title">比赛结束</div>
+    <div class="title" id="overTitle">比赛结束</div>
     <div class="big" id="finalScore">0</div>
     <div class="sub" id="overText"></div>
-    <button class="btn" id="againBtn">再来一局</button>
+    <div class="btnrow">
+      <button class="btn" id="againBtn">再来一局</button>
+      <button class="btn ghost" id="menuBtn">返回菜单</button>
+    </div>
   </div>
 </div>
 <script>
@@ -76,15 +84,15 @@ const FLOOR = 556;
 const SHOOT_X = 150, SHOOT_Y = 505;
 
 const state = {
-  mode: 'menu', score: 0, time: 60,
+  mode: 'menu', gameMode: 'timed', score: 0, time: 60,
   best: +(localStorage.getItem('mamba-best') || 0),
-  streak: 0, shake: 0
+  bestEndless: +(localStorage.getItem('mamba-best-endless') || 0),
+  streak: 0, fire: false, shake: 0, slow: 0, level: 0
 };
-let ball, hoop, particles = [], floatTexts = [];
-let aim = null;
-let hintAlpha = 1;
+let ball, hoop, particles = [], floatTexts = [], orbs = [];
+let aim = null, hintAlpha = 1, orbTimer = 4;
 
-// ===== 音效（WebAudio 合成） =====
+// ===== 音效 =====
 let AC = null;
 function beep(freq, dur, type, vol) {
   try {
@@ -103,23 +111,36 @@ const sndSwish = () => { beep(660, .1, 'sine', .12); setTimeout(() => beep(990, 
 const sndBounce = () => beep(140, .08, 'sine', .08);
 const sndBoard = () => beep(220, .06, 'square', .06);
 const sndBuzzer = () => beep(180, .7, 'sawtooth', .12);
+const sndOrb = () => { beep(1046, .12, 'sine', .12); setTimeout(() => beep(1568, .2, 'sine', .12), 100); };
+const sndFire = () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, .12, 'square', .09), i * 70)); };
+const sndCheer = () => { [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, .14, 'triangle', .1), i * 60)); };
 
 // ===== 篮筐 / 球 =====
 function newHoop() {
-  const x = 200 + Math.random() * 380;
-  const y = 150 + Math.random() * 110;
-  hoop = { x, y, half: 30, boardX: x + 40, netT: 0 };
+  const baseX = 230 + Math.random() * 320;
+  hoop = {
+    baseX, x: baseX, y: 150 + Math.random() * 110,
+    half: state.level >= 3 ? 26 : 30,
+    boardX: baseX + 40, netT: 0, phase: Math.random() * 6,
+    amp: 0, speed: 0
+  };
+  applyDifficulty();
+}
+function applyDifficulty() {
+  const lv = state.level;
+  hoop.amp = lv >= 1 ? (lv === 1 ? 55 : lv === 2 ? 85 : 110) : 0;
+  hoop.speed = lv >= 1 ? (lv === 1 ? 1.1 : lv === 2 ? 1.6 : 2.1) : 0;
+  hoop.half = lv >= 3 ? 26 : 30;
 }
 function newBall() {
   ball = {
     x: SHOOT_X, y: SHOOT_Y, vx: 0, vy: 0, r: BR,
     rot: 0, trail: [], live: false,
-    rim: false, board: false, floorHits: 0, t: 0, prevY: SHOOT_Y
+    rim: false, board: false, floorHits: 0, t: 0, prevY: SHOOT_Y, squash: 0
   };
 }
-newHoop(); newBall();
 
-// ===== 输入：拖拽瞄准 =====
+// ===== 输入 =====
 function ptr(e) {
   const r = cv.getBoundingClientRect();
   return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
@@ -137,8 +158,7 @@ function release() {
   const dx = aim.sx - aim.cx, dy = aim.sy - aim.cy;
   aim = null;
   if (Math.hypot(dx, dy) < 18) return;
-  const k = 8;
-  let vx = dx * k, vy = dy * k;
+  let vx = dx * 8, vy = dy * 8;
   const sp = Math.hypot(vx, vy), maxSp = 1750;
   if (sp > maxSp) { vx *= maxSp / sp; vy *= maxSp / sp; }
   ball.vx = vx; ball.vy = vy; ball.live = true; ball.t = 0;
@@ -162,13 +182,12 @@ function drawTrajectory() {
     vy += G * dt; x += vx * dt; y += vy * dt;
     if (y > FLOOR - BR) break;
     ctx.globalAlpha = 0.75 - i * 0.03;
-    ctx.fillStyle = i % 2 ? '#fdb927' : '#ffffff';
+    ctx.fillStyle = state.fire ? '#ff8c42' : (i % 2 ? '#fdb927' : '#ffffff');
     ctx.beginPath();
     ctx.arc(x, y, Math.max(1.5, 4 - i * 0.1), 0, 7);
     ctx.fill();
   }
   ctx.restore();
-  // 力度条
   const pow = Math.min(1, Math.hypot(dx, dy) / 200);
   ctx.save();
   ctx.fillStyle = 'rgba(255,255,255,.15)';
@@ -178,8 +197,59 @@ function drawTrajectory() {
   ctx.restore();
 }
 
+// ===== 奖励徽章 =====
+function updateOrbs(dt) {
+  if (state.gameMode !== 'timed') return;
+  orbTimer -= dt;
+  if (orbTimer <= 0 && orbs.length < 2) {
+    orbTimer = 6 + Math.random() * 3;
+    orbs.push({ x: 160 + Math.random() * 480, y: 120 + Math.random() * 180, r: 17, t: 6 });
+  }
+  for (const o of orbs) {
+    o.t -= dt;
+    if (ball.live) {
+      const d = Math.hypot(ball.x - o.x, ball.y - o.y);
+      if (d < o.r + BR) {
+        o.t = 0;
+        state.time += 5;
+        floatTexts.push({ x: o.x, y: o.y, txt: '+5 秒!', t: 1, size: 24, color: '#7fff9e' });
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * 6.28, s = 80 + Math.random() * 160;
+          particles.push({ x: o.x, y: o.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0.6, c: '#7fff9e' });
+        }
+        sndOrb();
+      }
+    }
+  }
+  orbs = orbs.filter(o => o.t > 0);
+}
+function drawOrbs() {
+  for (const o of orbs) {
+    const pulse = 1 + Math.sin(performance.now() / 200) * 0.12;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, o.t);
+    ctx.shadowColor = '#fdb927';
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = '#fdb927';
+    ctx.beginPath(); ctx.arc(o.x, o.y, o.r * pulse, 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#552583';
+    ctx.font = '800 13px ui-rounded, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('8·24', o.x, o.y + 1);
+    ctx.restore();
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+
 // ===== 物理 =====
 function physics(dt) {
+  if (hoop.speed > 0) {
+    hoop.phase += hoop.speed * dt;
+    hoop.x = hoop.baseX + Math.sin(hoop.phase) * hoop.amp;
+    hoop.boardX = hoop.x + 40;
+  }
   if (!ball.live) return;
   ball.t += dt;
   ball.prevY = ball.y;
@@ -187,14 +257,22 @@ function physics(dt) {
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
   ball.rot += ball.vx * dt / BR;
+  ball.squash *= 0.88;
 
   ball.trail.push({ x: ball.x, y: ball.y });
   if (ball.trail.length > 14) ball.trail.shift();
 
+  if (state.fire) {
+    particles.push({
+      x: ball.x + (Math.random() - .5) * 10, y: ball.y + (Math.random() - .5) * 10,
+      vx: (Math.random() - .5) * 60, vy: (Math.random() - .5) * 60 - 40,
+      t: 0.45, c: Math.random() < 0.5 ? '#ff8c42' : '#ffd166'
+    });
+  }
+
   if (ball.x < BR) { ball.x = BR; ball.vx = Math.abs(ball.vx) * 0.6; }
   if (ball.x > W - BR) { ball.x = W - BR; ball.vx = -Math.abs(ball.vx) * 0.6; }
 
-  // 篮筐两端碰撞
   const rimY = hoop.y;
   const rims = [{ x: hoop.x - hoop.half, y: rimY }, { x: hoop.x + hoop.half, y: rimY }];
   for (const p of rims) {
@@ -209,11 +287,12 @@ function physics(dt) {
         ball.vx *= 0.55; ball.vy *= 0.55;
         ball.rim = true;
         sndBounce();
+        for (let i = 0; i < 6; i++)
+          particles.push({ x: p.x, y: p.y, vx: (Math.random() - .5) * 200, vy: -Math.random() * 150, t: 0.4, c: '#fdb927' });
       }
     }
   }
 
-  // 篮板
   const bx = hoop.boardX;
   if (ball.x + BR > bx && ball.x - BR < bx + 12 &&
       ball.y > rimY - 115 && ball.y < rimY + 8 && ball.vx > 0) {
@@ -224,20 +303,24 @@ function physics(dt) {
     sndBoard();
   }
 
-  // 进球判定
+  if (ball.vy > 0 && !state.slow) {
+    const d = Math.hypot(ball.x - hoop.x, ball.y - hoop.y);
+    if (d < 140 && ball.y < rimY) state.slow = 0.55;
+  }
+
   if (ball.vy > 0 && ball.prevY < rimY && ball.y >= rimY &&
       ball.x > hoop.x - hoop.half + 6 && ball.x < hoop.x + hoop.half - 6) {
     score();
     return;
   }
 
-  // 地板
   if (ball.y + BR > FLOOR) {
     ball.y = FLOOR - BR;
     if (Math.abs(ball.vy) > 60) {
       ball.vy = -Math.abs(ball.vy) * 0.5;
       ball.vx *= 0.75;
       ball.floorHits++;
+      ball.squash = 1;
       sndBounce();
     } else {
       ball.vy = 0;
@@ -253,24 +336,61 @@ function physics(dt) {
 
 function resolveMiss() {
   if (state.mode !== 'playing') return;
+  if (state.fire) {
+    state.fire = false;
+    floatTexts.push({ x: W / 2, y: 260, txt: '火焰熄灭', t: 1, size: 26, color: '#8a8a95' });
+  }
   state.streak = 0;
   updateHud();
   newBall();
 }
 
+function announce(txt, color) {
+  floatTexts.push({ x: W / 2, y: 250, txt, t: 1.4, size: 34, color: color || '#fdb927' });
+}
+
 function score() {
   const swish = !ball.rim && !ball.board;
-  let pts = swish ? 3 : 2;
+  const bank = ball.board;
+  let pts = swish ? 3 : bank ? 3 : 2;
+  let label = swish ? '空心 +3' : bank ? '擦板 +3' : '+2';
   state.streak++;
-  if (state.streak >= 3) pts += 1;
+  if (state.streak >= 3) {
+    pts += 1;
+    label += ' 🔥';
+  }
+  if (state.fire) { pts *= 2; label += ' ×2'; }
   state.score += pts;
-  state.best = Math.max(state.best, state.score);
-  localStorage.setItem('mamba-best', state.best);
+
+  if (!state.fire && state.streak >= 3) {
+    state.fire = true;
+    announce('🔥 火焰模式！得分翻倍', '#ff8c42');
+    sndFire();
+    state.shake = 6;
+  } else if (state.streak === 5 || state.streak === 10) {
+    announce(state.streak === 5 ? '🔥 五连击！无人能挡' : '🏆 十连击！曼巴附体', '#ff9de2');
+    sndCheer();
+  }
+
+  const lv = state.score >= 30 ? 3 : state.score >= 20 ? 2 : state.score >= 10 ? 1 : 0;
+  if (lv > state.level) {
+    state.level = lv;
+    applyDifficulty();
+    announce(lv === 1 ? '篮筐开始移动！' : lv === 2 ? '篮筐加速！' : '终极难度！', '#ff6b6b');
+  }
+
+  if (state.gameMode === 'timed') {
+    state.best = Math.max(state.best, state.score);
+    localStorage.setItem('mamba-best', state.best);
+  } else {
+    state.bestEndless = Math.max(state.bestEndless, state.score);
+    localStorage.setItem('mamba-best-endless', state.bestEndless);
+  }
 
   hoop.netT = 1;
-  floatTexts.push({ x: hoop.x, y: hoop.y - 40, txt: (swish ? '空心 +3' : '+2') + (state.streak >= 3 ? ' 🔥' : ''), t: 1 });
+  floatTexts.push({ x: hoop.x, y: hoop.y - 40, txt: label, t: 1, size: 26, color: '#fdb927' });
   for (let i = 0; i < 26; i++) {
-    const a = Math.random() * Math.PI * 2, s = 120 + Math.random() * 260;
+    const a = Math.random() * 6.28, s = 120 + Math.random() * 260;
     particles.push({ x: hoop.x, y: hoop.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 100, t: 0.8, c: Math.random() < 0.5 ? '#fdb927' : '#b487e8' });
   }
   swish ? sndSwish() : sndScore();
@@ -287,7 +407,7 @@ const elTimer = document.getElementById('timer');
 const elStreak = document.getElementById('streak');
 function updateHud() {
   elScore.textContent = state.score;
-  elStreak.textContent = state.streak >= 2 ? '🔥 连击 x' + state.streak : '';
+  elStreak.textContent = state.fire ? '🔥 火焰 x' + state.streak : state.streak >= 2 ? '🔥 连击 x' + state.streak : '';
 }
 
 // ===== 绘制 =====
@@ -300,7 +420,7 @@ function drawCourt() {
   ctx.fillRect(0, 0, W, H);
 
   const spot = ctx.createRadialGradient(W / 2, 80, 20, W / 2, 80, 420);
-  spot.addColorStop(0, 'rgba(253,185,39,.14)');
+  spot.addColorStop(0, state.fire ? 'rgba(255,140,66,.22)' : 'rgba(253,185,39,.14)');
   spot.addColorStop(1, 'rgba(253,185,39,0)');
   ctx.fillStyle = spot;
   ctx.fillRect(0, 0, W, 500);
@@ -366,7 +486,7 @@ function drawHoop() {
   ctx.restore();
 
   ctx.save();
-  ctx.strokeStyle = '#fdb927';
+  ctx.strokeStyle = state.fire ? '#ff8c42' : '#fdb927';
   ctx.lineWidth = 6;
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -400,21 +520,28 @@ function drawBall() {
   ctx.save();
   for (let i = 0; i < ball.trail.length; i++) {
     const t = ball.trail[i];
-    ctx.globalAlpha = (i / ball.trail.length) * 0.22;
-    ctx.fillStyle = '#ff8c42';
+    ctx.globalAlpha = (i / ball.trail.length) * (state.fire ? 0.4 : 0.22);
+    ctx.fillStyle = state.fire ? (i % 2 ? '#ff8c42' : '#ffd166') : '#ff8c42';
     ctx.beginPath(); ctx.arc(t.x, t.y, BR * (0.5 + i / ball.trail.length * 0.5), 0, 7); ctx.fill();
   }
   ctx.restore();
 
   ctx.save();
   ctx.translate(ball.x, ball.y);
+  const sq = ball.squash;
+  ctx.scale(1 + sq * 0.35, 1 - sq * 0.35);
   ctx.rotate(ball.rot);
+  if (state.fire) {
+    ctx.shadowColor = '#ff8c42';
+    ctx.shadowBlur = 22;
+  }
   const g = ctx.createRadialGradient(-5, -6, 3, 0, 0, BR + 2);
-  g.addColorStop(0, '#ff9a52');
-  g.addColorStop(0.7, '#e8632a');
+  g.addColorStop(0, state.fire ? '#ffd166' : '#ff9a52');
+  g.addColorStop(0.7, state.fire ? '#ff6b35' : '#e8632a');
   g.addColorStop(1, '#b93f14');
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.arc(0, 0, BR, 0, 7); ctx.fill();
+  ctx.shadowBlur = 0;
   ctx.strokeStyle = '#3a1505';
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(0, 0, BR, 0, 7); ctx.stroke();
@@ -439,8 +566,8 @@ function drawParticles(dt) {
   for (const p of particles) {
     p.t -= dt;
     p.x += p.vx * dt; p.y += p.vy * dt;
-    p.vy += 900 * dt;
-    ctx.globalAlpha = Math.max(0, p.t);
+    p.vy += 500 * dt;
+    ctx.globalAlpha = Math.max(0, p.t * 1.4);
     ctx.fillStyle = p.c;
     ctx.beginPath(); ctx.arc(p.x, p.y, 3.4, 0, 7); ctx.fill();
   }
@@ -450,11 +577,11 @@ function drawParticles(dt) {
 function drawFloatTexts(dt) {
   floatTexts = floatTexts.filter(f => f.t > 0);
   for (const f of floatTexts) {
-    f.t -= dt * 0.9;
-    f.y -= 40 * dt;
-    ctx.globalAlpha = Math.max(0, f.t);
-    ctx.fillStyle = '#fdb927';
-    ctx.font = '800 26px ui-rounded, sans-serif';
+    f.t -= dt * 0.8;
+    f.y -= 36 * dt;
+    ctx.globalAlpha = Math.max(0, Math.min(1, f.t * 1.5));
+    ctx.fillStyle = f.color || '#fdb927';
+    ctx.font = '800 ' + (f.size || 26) + 'px ui-rounded, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(f.txt, f.x, f.y);
   }
@@ -476,16 +603,28 @@ function drawHint() {
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
-  let dt = (now - last) / 1000;
+  let real = (now - last) / 1000;
   last = now;
-  if (dt > 0.05) dt = 0.05;
+  if (real > 0.05) real = 0.05;
+
+  let dt = real;
+  if (state.slow > 0) {
+    state.slow -= real;
+    dt = real * 0.35;
+  }
 
   if (state.mode === 'playing') {
-    state.time -= dt;
-    if (state.time <= 0) { state.time = 0; endGame(); }
-    elTimer.textContent = Math.ceil(state.time);
-    elTimer.classList.toggle('hot', state.time <= 10);
+    if (state.gameMode === 'timed') {
+      state.time -= dt;
+      if (state.time <= 0) { state.time = 0; endGame(); }
+      elTimer.textContent = Math.ceil(state.time);
+      elTimer.classList.toggle('hot', state.time <= 10);
+    } else {
+      elTimer.textContent = '∞';
+      elTimer.classList.remove('hot');
+    }
     physics(dt);
+    updateOrbs(dt);
   }
 
   ctx.save();
@@ -496,11 +635,22 @@ function loop(now) {
 
   drawCourt();
   drawHoop();
+  drawOrbs();
   drawTrajectory();
   drawBall();
   drawParticles(dt);
   drawFloatTexts(dt);
   drawHint();
+
+  if (state.slow > 0) {
+    ctx.globalAlpha = Math.min(0.5, state.slow);
+    const v = ctx.createRadialGradient(W / 2, H / 2, 180, W / 2, H / 2, 480);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(20,8,40,.9)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
 }
 requestAnimationFrame(loop);
@@ -508,16 +658,23 @@ requestAnimationFrame(loop);
 // ===== 流程控制 =====
 const menu = document.getElementById('menu');
 const over = document.getElementById('over');
-document.getElementById('bestMenu').textContent = state.best > 0 ? '历史最佳：' + state.best + ' 分' : '';
+function refreshBest() {
+  const parts = [];
+  if (state.best > 0) parts.push('限时最佳：' + state.best);
+  if (state.bestEndless > 0) parts.push('无限最佳：' + state.bestEndless);
+  document.getElementById('bestMenu').textContent = parts.join(' · ');
+}
+refreshBest();
 
-function startGame() {
+function startGame(mode) {
   state.mode = 'playing';
+  state.gameMode = mode;
   state.score = 0; state.time = 60; state.streak = 0;
-  hintAlpha = 1;
-  particles = []; floatTexts = [];
+  state.fire = false; state.level = 0; state.slow = 0;
+  hintAlpha = 1; orbTimer = 4;
+  particles = []; floatTexts = []; orbs = [];
   newHoop(); newBall();
   updateHud();
-  elTimer.textContent = '60';
   menu.classList.add('hidden');
   over.classList.add('hidden');
   beep(523, .1, 'square', .08);
@@ -527,20 +684,32 @@ function endGame() {
   state.mode = 'over';
   ball.live = false;
   sndBuzzer();
+  const isEndless = state.gameMode === 'endless';
+  document.getElementById('overTitle').textContent = isEndless ? '练习结束' : '比赛结束';
   document.getElementById('finalScore').textContent = state.score;
   let msg;
   if (state.score >= 35) msg = '🏆 曼巴附体！这手感无人能挡';
   else if (state.score >= 22) msg = '🔥 手感火热，继续保持';
   else if (state.score >= 10) msg = '💪 不错的基础，再练练角度';
   else msg = '🌙 凌晨四点的球场，等你来练';
-  msg += '<br>历史最佳：' + state.best + ' 分';
+  msg += '<br>' + (isEndless ? '无限最佳：' + state.bestEndless : '限时最佳：' + state.best) + ' 分';
   document.getElementById('overText').innerHTML = msg;
   over.classList.remove('hidden');
 }
 
-window.__mamba = { state, ball: () => ball, hoop: () => hoop };
-document.getElementById('startBtn').addEventListener('click', startGame);
-document.getElementById('againBtn').addEventListener('click', startGame);
+function toMenu() {
+  state.mode = 'menu';
+  ball.live = false;
+  refreshBest();
+  over.classList.add('hidden');
+  menu.classList.remove('hidden');
+}
+
+window.__mamba = { state, ball: () => ball, hoop: () => hoop, orbs: () => orbs };
+document.getElementById('startTimed').addEventListener('click', () => startGame('timed'));
+document.getElementById('startEndless').addEventListener('click', () => startGame('endless'));
+document.getElementById('againBtn').addEventListener('click', () => startGame(state.gameMode));
+document.getElementById('menuBtn').addEventListener('click', toMenu);
 })();
 </script>
 </body>
