@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>夜行跑酷 · Night Runner</title>
+<style>
+:root{--purple:#552583;--gold:#fdb927;--ink:#1d1d1f}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{background:#0a0616;display:flex;align-items:center;justify-content:center;font-family:ui-rounded,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#stage{position:relative}
+canvas{display:block;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);touch-action:none;cursor:pointer}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(10,6,22,.82);backdrop-filter:blur(6px);border-radius:18px;text-align:center;color:#fff;z-index:5}
+.overlay.hidden{display:none}
+.title{font-size:clamp(30px,6vw,50px);font-weight:800;letter-spacing:.04em}
+.title b{color:var(--gold)}
+.sub{color:#cbb8e8;font-size:15px;max-width:84%;line-height:1.9}
+.btn{margin-top:6px;padding:14px 44px;border:none;border-radius:980px;font-size:18px;font-weight:700;color:var(--ink);background:linear-gradient(90deg,var(--gold),#f7d774);cursor:pointer;box-shadow:0 8px 24px rgba(253,185,39,.35);transition:transform .2s}
+.btn:hover{transform:translateY(-2px)}
+.btn:active{transform:scale(.96)}
+#hud{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:space-between;padding:0 22px;color:#fff;z-index:3;pointer-events:none;font-weight:700}
+#hud .box{background:rgba(10,6,22,.55);border:1px solid rgba(253,185,39,.25);padding:6px 16px;border-radius:12px;backdrop-filter:blur(4px);min-width:90px;text-align:center}
+#score{font-size:24px;color:var(--gold)}
+#coinHud{font-size:13px;color:#ffd166}
+#bestHud{font-size:13px;color:#8a8a95}
+.big{font-size:60px;font-weight:800;color:var(--gold);line-height:1.1}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="hud">
+    <div class="box"><div id="score">0</div><div id="coinHud">🪙 0</div></div>
+    <div class="box"><div id="bestHud">最佳 0</div></div>
+  </div>
+  <div class="overlay" id="menu">
+    <div class="title">夜行跑酷 <b>· NIGHT RUNNER</b></div>
+    <div class="sub">在凌晨的城市屋顶奔跑，跳过缺口、翻过木箱、滑过无人机。<br>电脑：<b>空格 / ↑</b> 跳跃（可二段跳），<b>↓ / S</b> 下滑<br>手机：点按跳跃，向下滑动下滑<br>速度会越来越快，看你能在夜色里跑多远。</div>
+    <button class="btn" id="startBtn">开始奔跑</button>
+    <div class="sub" style="font-size:13px" id="bestMenu"></div>
+  </div>
+  <div class="overlay hidden" id="over">
+    <div class="title">你摔下了屋顶</div>
+    <div class="big" id="finalScore">0</div>
+    <div class="sub" id="overText"></div>
+    <button class="btn" id="againBtn">再跑一次</button>
+  </div>
+</div>
+<script>
+(() => {
+"use strict";
+const W = 800, H = 600;
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let dpr = 1;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const s = Math.min(innerWidth / W, innerHeight / H) * 0.98;
+  cv.style.width = W * s + 'px';
+  cv.style.height = H * s + 'px';
+  cv.width = W * dpr;
+  cv.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+resize();
+
+const G = 2400, GROUND_Y = 470, PX = 190;
+const state = {
+  mode: 'menu', score: 0, best: +(localStorage.getItem('runner-best') || 0),
+  speed: 380, dist: 0, coins: 0, elapsed: 0, shake: 0
+};
+const player = {
+  x: PX, y: GROUND_Y - 54, vy: 0, w: 30, h: 54,
+  slide: 0, jumps: 0, onGround: true, runT: 0, land: 0
+};
+let platforms = [], obstacles = [], coins = [], particles = [], stars = [], speedLines = [];
+
+// ===== 音效 =====
+let AC = null;
+function beep(freq, dur, type, vol) {
+  try {
+    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'sine';
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(vol || 0.12, AC.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+    o.connect(g); g.connect(AC.destination);
+    o.start(); o.stop(AC.currentTime + dur);
+  } catch (e) {}
+}
+const sndJump = () => beep(520, .1, 'square', .07);
+const sndDouble = () => beep(760, .1, 'square', .07);
+const sndCoin = () => { beep(1200, .07, 'sine', .1); setTimeout(() => beep(1600, .1, 'sine', .08), 50); };
+const sndDie = () => { beep(200, .4, 'sawtooth', .12); setTimeout(() => beep(140, .5, 'sawtooth', .1), 120); };
+const sndLand = () => beep(180, .05, 'sine', .05);
+
+// ===== 星空 =====
+for (let i = 0; i < 60; i++)
+  stars.push({ x: Math.random() * W, y: Math.random() * 320, r: Math.random() * 1.6 + 0.4, a: Math.random() });
+
+// ===== 关卡生成 =====
+function resetWorld() {
+  platforms = [{ x: -60, w: 1000 }];
+  obstacles = []; coins = []; particles = []; speedLines = [];
+  while (platforms[platforms.length - 1].x + platforms[platforms.length - 1].w < W + 200) extendWorld();
+}
+function extendWorld() {
+  const last = platforms[platforms.length - 1];
+  const gap = 70 + Math.random() * 80;
+  const w = 280 + Math.random() * 300;
+  const p = { x: last.x + last.w + gap, w };
+  platforms.push(p);
+  // 障碍
+  const n = Math.random() < 0.8 ? 1 : 0;
+  let lastOb = -999;
+  for (let i = 0; i < n; i++) {
+    const ox = p.x + 110 + Math.random() * (w - 170);
+    if (ox - lastOb < 200) continue;
+    lastOb = ox;
+    const type = Math.random() < 0.55 ? 'crate' : 'drone';
+    obstacles.push({ x: ox, type, bob: Math.random() * 6 });
+  }
+  // 金币
+  if (Math.random() < 0.65) {
+    const cx = p.x + 60 + Math.random() * (w - 120);
+    const arc = Math.random() < 0.5;
+    for (let i = 0; i < 5; i++) {
+      coins.push({
+        x: cx + i * 34,
+        y: GROUND_Y - 60 - (arc ? Math.sin(i / 4 * Math.PI) * 55 : 0)
+      });
+    }
+  }
+}
+resetWorld();
+
+// ===== 输入 =====
+function jump() {
+  if (state.mode !== 'playing') return;
+  if (player.onGround) {
+    player.vy = -900; player.jumps = 1; player.slide = 0;
+    sndJump();
+  } else if (player.jumps < 2) {
+    player.vy = -820; player.jumps = 2;
+    for (let i = 0; i < 8; i++)
+      particles.push({ x: player.x + 15, y: player.y + 40, vx: (Math.random() - .5) * 160, vy: 60 + Math.random() * 100, t: .5, c: '#b487e8' });
+    sndDouble();
+  }
+}
+function slide() {
+  if (state.mode !== 'playing') return;
+  if (player.onGround) player.slide = 0.62;
+  else player.vy = Math.max(player.vy, 1100); // 空中快速下坠
+}
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const k = e.code;
+  if (k === 'Space' || k === 'ArrowUp' || k === 'KeyW') { e.preventDefault(); jump(); }
+  else if (k === 'ArrowDown' || k === 'KeyS') { e.preventDefault(); slide(); }
+});
+cv.addEventListener('pointerdown', e => {
+  cv.dataset.ty = e.clientY;
+  jump();
+});
+cv.addEventListener('pointerup', e => {
+  const dy = e.clientY - +(cv.dataset.ty || e.clientY);
+  if (dy > 40) { player.slide = Math.max(player.slide, 0); slide(); }
+});
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+// ===== 更新 =====
+function die() {
+  state.mode = 'over';
+  sndDie();
+  state.best = Math.max(state.best, Math.floor(state.score));
+  localStorage.setItem('runner-best', state.best);
+  for (let i = 0; i < 30; i++) {
+    const a = Math.random() * 6.28, s = 100 + Math.random() * 300;
+    particles.push({ x: player.x + 15, y: player.y + 20, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 100, t: 1, c: Math.random() < .5 ? '#ff6b6b' : '#fdb927' });
+  }
+  state.shake = 8;
+  document.getElementById('finalScore').textContent = Math.floor(state.score);
+  const s = Math.floor(state.score);
+  let msg;
+  if (s >= 800) msg = '🏆 屋顶传奇！这夜色为你而亮';
+  else if (s >= 400) msg = '🔥 夜行高手，脚步不停';
+  else if (s >= 150) msg = '💪 找到节奏了，继续跑';
+  else msg = '🌙 别急，凌晨的城市才刚刚醒来';
+  msg += '<br>历史最佳：' + state.best;
+  document.getElementById('overText').innerHTML = msg;
+  document.getElementById('over').classList.remove('hidden');
+}
+
+function update(dt) {
+  state.elapsed += dt;
+  state.speed = Math.min(720, 380 + state.elapsed * 9);
+  state.dist += state.speed * dt;
+  state.score = state.dist / 10 + state.coins * 10;
+
+  // 世界滚动
+  const dx = state.speed * dt;
+  for (const p of platforms) p.x -= dx;
+  for (const o of obstacles) o.x -= dx;
+  for (const c of coins) c.x -= dx;
+
+  platforms = platforms.filter(p => p.x + p.w > -80);
+  obstacles = obstacles.filter(o => o.x > -100);
+  coins = coins.filter(c => c.x > -40 && !c.got);
+  while (platforms[platforms.length - 1].x + platforms[platforms.length - 1].w < W + 300) extendWorld();
+
+  // 玩家物理
+  const wasGround = player.onGround;
+  player.vy += G * dt;
+  player.y += player.vy * dt;
+  if (player.slide > 0) player.slide -= dt;
+  player.runT += dt * (state.speed / 55);
+  player.land *= 0.9;
+
+  // 找脚下平台
+  let ground = null;
+  const cx = player.x + player.w / 2;
+  for (const p of platforms)
+    if (cx > p.x && cx < p.x + p.w) { ground = GROUND_Y; break; }
+
+  if (ground !== null && player.y + player.h >= ground && player.vy >= 0) {
+    player.y = ground - player.h;
+    player.vy = 0;
+    player.onGround = true;
+    player.jumps = 0;
+    if (!wasGround) {
+      player.land = 1;
+      sndLand();
+      for (let i = 0; i < 6; i++)
+        particles.push({ x: player.x + 15, y: ground - 4, vx: (Math.random() - .5) * 140, vy: -Math.random() * 80, t: .4, c: '#8a6fd6' });
+    }
+  } else player.onGround = false;
+
+  // 掉出屏幕
+  if (player.y > H + 40) { die(); return; }
+
+  // 障碍碰撞
+  const ph = player.slide > 0 ? 26 : player.h;
+  const ptop = player.slide > 0 ? player.y + player.h - 26 : player.y;
+  for (const o of obstacles) {
+    if (o.type === 'crate') {
+      if (player.x < o.x + 38 && player.x + player.w > o.x &&
+          ptop < GROUND_Y - 2 && ptop + ph > GROUND_Y - 38) { die(); return; }
+    } else {
+      const dy2 = GROUND_Y - 62 + Math.sin(performance.now() / 300 + o.bob) * 6;
+      if (player.x < o.x + 34 && player.x + player.w > o.x &&
+          ptop < dy2 + 12 && ptop + ph > dy2 - 12) { die(); return; }
+    }
+  }
+
+  // 金币
+  for (const c of coins) {
+    if (c.got) continue;
+    if (Math.hypot(c.x - (player.x + 15), c.y - (player.y + (player.slide > 0 ? 13 : 27))) < 34) {
+      c.got = true;
+      state.coins++;
+      sndCoin();
+      for (let i = 0; i < 8; i++)
+        particles.push({ x: c.x, y: c.y, vx: (Math.random() - .5) * 200, vy: (Math.random() - .5) * 200, t: .5, c: '#ffd166' });
+    }
+  }
+
+  // 高速速度线
+  if (state.speed > 520 && Math.random() < 0.3)
+    speedLines.push({ x: W + 20, y: Math.random() * H * 0.7, len: 60 + Math.random() * 100, t: .4 });
+  for (const l of speedLines) { l.x -= state.speed * 2.2 * dt; l.t -= dt; }
+  speedLines = speedLines.filter(l => l.t > 0);
+}
+
+// ===== 绘制 =====
+function drawSky() {
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a0618');
+  bg.addColorStop(0.55, '#1c1038');
+  bg.addColorStop(1, '#2a1650');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  // 月亮
+  ctx.save();
+  ctx.fillStyle = '#f7e8c0';
+  ctx.shadowColor = '#f7e8c0';
+  ctx.shadowBlur = 40;
+  ctx.beginPath(); ctx.arc(650, 90, 34, 0, 7); ctx.fill();
+  ctx.restore();
+  // 星
+  for (const s of stars) {
+    ctx.globalAlpha = 0.3 + Math.abs(Math.sin(performance.now() / 900 + s.a * 6)) * 0.5;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawCity() {
+  // 远景楼群
+  ctx.save();
+  const off1 = (state.dist * 0.15) % 400;
+  ctx.fillStyle = '#171030';
+  for (let i = -1; i < 4; i++) {
+    const bx = i * 400 - off1;
+    for (let j = 0; j < 5; j++) {
+      const bw = 46 + ((i * 7 + j * 13) % 40);
+      const bh = 90 + ((i * 31 + j * 47) % 130);
+      ctx.fillRect(bx + j * 78, 400 - bh, bw, bh);
+    }
+  }
+  ctx.restore();
+  // 中景楼群
+  ctx.save();
+  const off2 = (state.dist * 0.4) % 500;
+  for (let i = -1; i < 3; i++) {
+    const bx = i * 500 - off2;
+    for (let j = 0; j < 4; j++) {
+      const bw = 70 + ((i * 11 + j * 17) % 60);
+      const bh = 150 + ((i * 53 + j * 71) % 160);
+      const x = bx + j * 130, y = 460 - bh;
+      ctx.fillStyle = '#221543';
+      ctx.fillRect(x, y, bw, bh);
+      ctx.fillStyle = 'rgba(253,185,39,.25)';
+      for (let wy = y + 16; wy < 450; wy += 26)
+        for (let wx = x + 10; wx < x + bw - 8; wx += 20)
+          if ((wx + wy) % 3 !== 0) ctx.fillRect(wx, wy, 6, 8);
+    }
+  }
+  ctx.restore();
+}
+
+function drawPlatforms() {
+  for (const p of platforms) {
+    // 楼体
+    ctx.fillStyle = '#1b1136';
+    ctx.fillRect(p.x, GROUND_Y, p.w, H - GROUND_Y);
+    // 屋顶边缘
+    ctx.fillStyle = '#33205c';
+    ctx.fillRect(p.x, GROUND_Y, p.w, 8);
+    ctx.fillStyle = 'rgba(253,185,39,.6)';
+    ctx.fillRect(p.x, GROUND_Y, p.w, 2.5);
+    // 楼体窗户
+    ctx.fillStyle = 'rgba(180,135,232,.14)';
+    for (let wy = GROUND_Y + 24; wy < H; wy += 30)
+      for (let wx = p.x + 14; wx < p.x + p.w - 10; wx += 26)
+        ctx.fillRect(wx, wy, 8, 10);
+  }
+}
+
+function drawObstacles() {
+  for (const o of obstacles) {
+    if (o.type === 'crate') {
+      ctx.save();
+      ctx.fillStyle = '#6b4a2a';
+      ctx.strokeStyle = '#3c2814';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.rect(o.x, GROUND_Y - 38, 38, 38); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(253,185,39,.5)';
+      ctx.beginPath(); ctx.moveTo(o.x + 4, GROUND_Y - 34); ctx.lineTo(o.x + 34, GROUND_Y - 4); ctx.stroke();
+      ctx.restore();
+    } else {
+      const dy = GROUND_Y - 62 + Math.sin(performance.now() / 300 + o.bob) * 6;
+      ctx.save();
+      ctx.shadowColor = '#ff5566';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#2c2440';
+      ctx.strokeStyle = '#55406e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(o.x, dy - 10, 34, 20, 8);
+      else ctx.rect(o.x, dy - 10, 34, 20);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ff5566';
+      ctx.beginPath(); ctx.arc(o.x + 17, dy, 4, 0, 7); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,.3)';
+      ctx.beginPath(); ctx.moveTo(o.x - 6, dy - 14); ctx.lineTo(o.x + 6, dy - 10); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(o.x + 40, dy - 14); ctx.lineTo(o.x + 28, dy - 10); ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+function drawCoins() {
+  for (const c of coins) {
+    if (c.got) continue;
+    const bob = Math.sin(performance.now() / 350 + c.x / 40) * 4;
+    ctx.save();
+    ctx.shadowColor = '#ffd166';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath(); ctx.arc(c.x, c.y + bob, 9, 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#b8860b';
+    ctx.font = '800 11px ui-rounded, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('¥', c.x, c.y + bob + 1);
+    ctx.restore();
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+
+function drawPlayer() {
+  const sliding = player.slide > 0;
+  const x = player.x, y = player.y;
+  const bodyH = sliding ? 26 : player.h;
+
+  // 围巾（飘动）
+  ctx.save();
+  ctx.strokeStyle = '#fdb927';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  const sy = sliding ? y + player.h - 14 : y + 12;
+  ctx.moveTo(x + 8, sy);
+  ctx.quadraticCurveTo(x - 22, sy - 6 + Math.sin(performance.now() / 120) * 4, x - 44 - state.speed * 0.03, sy + Math.sin(performance.now() / 150) * 7);
+  ctx.stroke();
+  ctx.restore();
+
+  // 腿（跑步动画）
+  if (!sliding) {
+    ctx.save();
+    ctx.strokeStyle = '#1d1d1f';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    const la = player.onGround ? Math.sin(player.runT * 6) * 0.8 : 0.5;
+    const ly = y + bodyH - 12;
+    ctx.beginPath(); ctx.moveTo(x + 12, ly); ctx.lineTo(x + 12 + Math.sin(la) * 13, y + bodyH - Math.abs(Math.cos(la)) * 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x + 18, ly); ctx.lineTo(x + 18 - Math.sin(la) * 13, y + bodyH - Math.abs(Math.cos(la)) * 4); ctx.stroke();
+    ctx.restore();
+  }
+
+  // 身体
+  ctx.save();
+  ctx.fillStyle = '#552583';
+  ctx.strokeStyle = '#3c1a61';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x + 4, y + (sliding ? player.h - 30 : 14), 22, sliding ? 24 : bodyH - 22, 9);
+  else ctx.rect(x + 4, y + 14, 22, bodyH - 22);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+
+  // 头
+  ctx.save();
+  ctx.fillStyle = '#e8b88a';
+  ctx.beginPath();
+  ctx.arc(x + 15, y + (sliding ? player.h - 32 : 8), 10, 0, 7);
+  ctx.fill();
+  // 帽子
+  ctx.fillStyle = '#2a1650';
+  ctx.beginPath();
+  ctx.arc(x + 15, y + (sliding ? player.h - 34 : 6), 10, Math.PI, 0);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawParticles(dt) {
+  particles = particles.filter(p => p.t > 0);
+  for (const p of particles) {
+    p.t -= dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    p.vy += 700 * dt;
+    ctx.globalAlpha = Math.max(0, p.t * 1.5);
+    ctx.fillStyle = p.c;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawSpeedLines() {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(253,185,39,.25)';
+  ctx.lineWidth = 2;
+  for (const l of speedLines) {
+    ctx.globalAlpha = l.t * 2;
+    ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(l.x + l.len, l.y); ctx.stroke();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+// ===== 主循环 =====
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  let dt = (now - last) / 1000;
+  last = now;
+  if (dt > 0.05) dt = 0.05;
+
+  if (state.mode === 'playing') update(dt);
+
+  ctx.save();
+  if (state.shake > 0.3) {
+    ctx.translate((Math.random() - .5) * state.shake, (Math.random() - .5) * state.shake);
+    state.shake *= 0.88;
+  }
+  drawSky();
+  drawCity();
+  drawPlatforms();
+  drawObstacles();
+  drawCoins();
+  if (state.mode !== 'menu') drawPlayer();
+  drawParticles(dt);
+  drawSpeedLines();
+  ctx.restore();
+
+  if (state.mode === 'playing') {
+    document.getElementById('score').textContent = Math.floor(state.score);
+    document.getElementById('coinHud').textContent = '🪙 ' + state.coins;
+  }
+}
+requestAnimationFrame(loop);
+
+// ===== 流程 =====
+const menu = document.getElementById('menu');
+const over = document.getElementById('over');
+document.getElementById('bestMenu').textContent = state.best > 0 ? '历史最佳：' + state.best : '';
+document.getElementById('bestHud').textContent = '最佳 ' + state.best;
+
+function startGame() {
+  state.mode = 'playing';
+  state.score = 0; state.dist = 0; state.coins = 0; state.elapsed = 0; state.speed = 380;
+  player.y = GROUND_Y - 54; player.vy = 0; player.slide = 0; player.jumps = 0; player.onGround = true;
+  resetWorld();
+  menu.classList.add('hidden');
+  over.classList.add('hidden');
+  beep(523, .1, 'square', .08);
+}
+
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('againBtn').addEventListener('click', startGame);
+
+window.__runner = { state, player, die, obstacles: () => obstacles, coins: () => coins, platforms: () => platforms };
+})();
+</script>
+</body>
+</html>
