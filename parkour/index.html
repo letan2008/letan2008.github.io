@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>夜行跑酷 · Night Runner</title>
+<title>夜行狂奔 · NIGHT RUSH 3D</title>
 <style>
 :root{--purple:#552583;--gold:#fdb927;--ink:#1d1d1f}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -20,7 +20,7 @@ canvas{display:block;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);to
 .btn:hover{transform:translateY(-2px)}
 .btn:active{transform:scale(.96)}
 #hud{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:space-between;padding:0 22px;color:#fff;z-index:3;pointer-events:none;font-weight:700}
-#hud .box{background:rgba(10,6,22,.55);border:1px solid rgba(253,185,39,.25);padding:6px 16px;border-radius:12px;backdrop-filter:blur(4px);min-width:90px;text-align:center}
+#hud .box{background:rgba(10,6,22,.55);border:1px solid rgba(253,185,39,.25);padding:6px 16px;border-radius:12px;backdrop-filter:blur(4px);min-width:96px;text-align:center}
 #score{font-size:24px;color:var(--gold)}
 #coinHud{font-size:13px;color:#ffd166}
 #bestHud{font-size:13px;color:#8a8a95}
@@ -35,13 +35,13 @@ canvas{display:block;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.5);to
     <div class="box"><div id="bestHud">最佳 0</div></div>
   </div>
   <div class="overlay" id="menu">
-    <div class="title">夜行跑酷 <b>· NIGHT RUNNER</b></div>
-    <div class="sub">在凌晨的城市屋顶奔跑，跳过缺口、翻过木箱、滑过无人机。<br>电脑：<b>空格 / ↑</b> 跳跃（可二段跳），<b>↓ / S</b> 下滑<br>手机：点按跳跃，向下滑动下滑<br>速度会越来越快，看你能在夜色里跑多远。</div>
-    <button class="btn" id="startBtn">开始奔跑</button>
+    <div class="title">夜行狂奔 <b>· NIGHT RUSH</b></div>
+    <div class="sub">神庙逃亡式三车道夜跑：躲开路障与高闸，别撞上全封路障。<br>电脑：<b>← →</b> 变道 · <b>↑ / 空格</b> 跳跃 · <b>↓ / S</b> 下滑<br>手机：左右滑动变道 · 上滑跳跃 · 下滑下滑<br>速度越来越快，坚持到底！</div>
+    <button class="btn" id="startBtn">开始狂奔</button>
     <div class="sub" style="font-size:13px" id="bestMenu"></div>
   </div>
   <div class="overlay hidden" id="over">
-    <div class="title">你摔下了屋顶</div>
+    <div class="title">夜晚吞没了你</div>
     <div class="big" id="finalScore">0</div>
     <div class="sub" id="overText"></div>
     <button class="btn" id="againBtn">再跑一次</button>
@@ -66,25 +66,35 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-const G = 2400, GROUND_Y = 470, PX = 190;
+// ===== 透视投影 =====
+const HORIZON = 205, NEAR = 260, ROAD_HALF = 300, BOTTOM = 620;
+function proj(d) {
+  const s = NEAR / (NEAR + Math.max(d, 0));
+  return { s, gy: HORIZON + (BOTTOM - HORIZON) * s };
+}
+const laneX = (lane, s) => W / 2 + (lane - 1) * ROAD_HALF * 0.62 * s;
+
+// ===== 状态 =====
 const state = {
-  mode: 'menu', score: 0, best: +(localStorage.getItem('runner-best') || 0),
-  speed: 380, dist: 0, coins: 0, elapsed: 0, shake: 0
+  mode: 'menu', score: 0, best: +(localStorage.getItem('rush-best') || 0),
+  speed: 1000, dist: 0, coins: 0, elapsed: 0, shake: 0, flash: 0
 };
 const player = {
-  x: PX, y: GROUND_Y - 54, vy: 0, w: 30, h: 54,
-  slide: 0, jumps: 0, onGround: true, runT: 0, land: 0
+  lane: 1, x: W / 2, jumpY: 0, vy: 0, sliding: 0, runT: 0, alive: true
 };
-let platforms = [], obstacles = [], coins = [], particles = [], stars = [], speedLines = [];
+let obstacles = [], coins = [], buildings = [], particles = [];
+let nextSpawn = 1600, nextBuilding = 0;
+const stars = [];
+for (let i = 0; i < 70; i++)
+  stars.push({ x: Math.random() * W, y: Math.random() * (HORIZON - 20), r: Math.random() * 1.6 + 0.4, a: Math.random() * 6 });
 
 // ===== 音效 =====
 let AC = null;
-function beep(freq, dur, type, vol) {
+function beep(f, dur, type, vol) {
   try {
     if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
     const o = AC.createOscillator(), g = AC.createGain();
-    o.type = type || 'sine';
-    o.frequency.value = freq;
+    o.type = type || 'sine'; o.frequency.value = f;
     g.gain.setValueAtTime(vol || 0.12, AC.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
     o.connect(g); g.connect(AC.destination);
@@ -92,369 +102,393 @@ function beep(freq, dur, type, vol) {
   } catch (e) {}
 }
 const sndJump = () => beep(520, .1, 'square', .07);
-const sndDouble = () => beep(760, .1, 'square', .07);
-const sndCoin = () => { beep(1200, .07, 'sine', .1); setTimeout(() => beep(1600, .1, 'sine', .08), 50); };
-const sndDie = () => { beep(200, .4, 'sawtooth', .12); setTimeout(() => beep(140, .5, 'sawtooth', .1), 120); };
-const sndLand = () => beep(180, .05, 'sine', .05);
-
-// ===== 星空 =====
-for (let i = 0; i < 60; i++)
-  stars.push({ x: Math.random() * W, y: Math.random() * 320, r: Math.random() * 1.6 + 0.4, a: Math.random() });
-
-// ===== 关卡生成 =====
-function resetWorld() {
-  platforms = [{ x: -60, w: 1000 }];
-  obstacles = []; coins = []; particles = []; speedLines = [];
-  while (platforms[platforms.length - 1].x + platforms[platforms.length - 1].w < W + 200) extendWorld();
-}
-function extendWorld() {
-  const last = platforms[platforms.length - 1];
-  const gap = 70 + Math.random() * 80;
-  const w = 280 + Math.random() * 300;
-  const p = { x: last.x + last.w + gap, w };
-  platforms.push(p);
-  // 障碍
-  const n = Math.random() < 0.8 ? 1 : 0;
-  let lastOb = -999;
-  for (let i = 0; i < n; i++) {
-    const ox = p.x + 110 + Math.random() * (w - 170);
-    if (ox - lastOb < 200) continue;
-    lastOb = ox;
-    const type = Math.random() < 0.55 ? 'crate' : 'drone';
-    obstacles.push({ x: ox, type, bob: Math.random() * 6 });
-  }
-  // 金币
-  if (Math.random() < 0.65) {
-    const cx = p.x + 60 + Math.random() * (w - 120);
-    const arc = Math.random() < 0.5;
-    for (let i = 0; i < 5; i++) {
-      coins.push({
-        x: cx + i * 34,
-        y: GROUND_Y - 60 - (arc ? Math.sin(i / 4 * Math.PI) * 55 : 0)
-      });
-    }
-  }
-}
-resetWorld();
+const sndSlide = () => beep(300, .12, 'sine', .07);
+const sndCoin = () => { beep(1200, .06, 'sine', .1); setTimeout(() => beep(1600, .09, 'sine', .08), 45); };
+const sndDie = () => { beep(220, .35, 'sawtooth', .12); setTimeout(() => beep(130, .5, 'sawtooth', .1), 110); };
+const sndLane = () => beep(430, .05, 'square', .04);
 
 // ===== 输入 =====
-function jump() {
+function doJump() {
   if (state.mode !== 'playing') return;
-  if (player.onGround) {
-    player.vy = -900; player.jumps = 1; player.slide = 0;
-    sndJump();
-  } else if (player.jumps < 2) {
-    player.vy = -820; player.jumps = 2;
-    for (let i = 0; i < 8; i++)
-      particles.push({ x: player.x + 15, y: player.y + 40, vx: (Math.random() - .5) * 160, vy: 60 + Math.random() * 100, t: .5, c: '#b487e8' });
-    sndDouble();
-  }
+  if (player.jumpY <= 2 && player.vy >= 0) { player.vy = -620; sndJump(); }
 }
-function slide() {
+function doSlide() {
   if (state.mode !== 'playing') return;
-  if (player.onGround) player.slide = 0.62;
-  else player.vy = Math.max(player.vy, 1100); // 空中快速下坠
+  if (player.jumpY > 4) { player.vy = 900; return; }  // 空中急坠
+  player.sliding = 0.62; sndSlide();
+}
+function doLane(dir) {
+  if (state.mode !== 'playing') return;
+  const nl = Math.max(0, Math.min(2, player.lane + dir));
+  if (nl !== player.lane) { player.lane = nl; sndLane(); }
 }
 addEventListener('keydown', e => {
-  if (e.repeat) return;
   const k = e.code;
-  if (k === 'Space' || k === 'ArrowUp' || k === 'KeyW') { e.preventDefault(); jump(); }
-  else if (k === 'ArrowDown' || k === 'KeyS') { e.preventDefault(); slide(); }
+  if (k === 'ArrowLeft' || k === 'KeyA') { e.preventDefault(); doLane(-1); }
+  else if (k === 'ArrowRight' || k === 'KeyD') { e.preventDefault(); doLane(1); }
+  else if (k === 'ArrowUp' || k === 'KeyW' || k === 'Space') { e.preventDefault(); doJump(); }
+  else if (k === 'ArrowDown' || k === 'KeyS') { e.preventDefault(); doSlide(); }
 });
-cv.addEventListener('pointerdown', e => {
-  cv.dataset.ty = e.clientY;
-  jump();
-});
+let touchStart = null;
+cv.addEventListener('pointerdown', e => { touchStart = { x: e.clientX, y: e.clientY }; });
 cv.addEventListener('pointerup', e => {
-  const dy = e.clientY - +(cv.dataset.ty || e.clientY);
-  if (dy > 40) { player.slide = Math.max(player.slide, 0); slide(); }
+  if (!touchStart) return;
+  const dx = e.clientX - touchStart.x, dy = e.clientY - touchStart.y;
+  touchStart = null;
+  if (Math.abs(dx) < 24 && Math.abs(dy) < 24) { doJump(); return; }
+  if (Math.abs(dx) > Math.abs(dy)) doLane(dx > 0 ? 1 : -1);
+  else if (dy < 0) doJump();
+  else doSlide();
 });
 cv.addEventListener('contextmenu', e => e.preventDefault());
 
-// ===== 更新 =====
+// ===== 关卡生成 =====
+function spawnPattern() {
+  const d = 2400;
+  const r = Math.random();
+  if (r < 0.34) {
+    // 单障碍（保证有出路）
+    const lane = Math.floor(Math.random() * 3);
+    const type = Math.random() < 0.45 ? 'barrier' : Math.random() < 0.55 ? 'gate' : 'block';
+    obstacles.push({ d, lane, type, checked: false });
+  } else if (r < 0.62) {
+    // 双封锁（留一条活路）
+    const free = Math.floor(Math.random() * 3);
+    for (let l = 0; l < 3; l++)
+      if (l !== free) obstacles.push({ d, lane: l, type: 'block', checked: false });
+  } else if (r < 0.85) {
+    // 金币直线
+    const lane = Math.floor(Math.random() * 3);
+    for (let i = 0; i < 6; i++) coins.push({ d: d + i * 95, lane, got: false });
+  } else {
+    // 跳台+金币弧
+    const lane = Math.floor(Math.random() * 3);
+    obstacles.push({ d, lane, type: 'barrier', checked: false });
+    for (let i = 0; i < 5; i++)
+      coins.push({ d: d - 60 + i * 55, lane, h: 60 + Math.sin(i / 4 * Math.PI) * 46, got: false });
+  }
+  nextSpawn = state.dist + Math.max(760, state.speed * 0.82);
+}
+
+function update(dt) {
+  state.elapsed += dt;
+  state.speed = Math.min(2200, 1000 + state.elapsed * 13);
+  state.dist += state.speed * dt;
+  state.score = state.dist / 18 + state.coins * 10;
+
+  // 玩家
+  player.runT += dt * (0.6 + state.speed / 900);
+  const targetX = laneX(player.lane, proj(40).s);
+  player.x += (targetX - player.x) * Math.min(1, dt * 14);
+  if (player.jumpY > 0 || player.vy < 0) {
+    player.vy += 1700 * dt;
+    player.jumpY -= player.vy * dt;
+    if (player.jumpY <= 0) { player.jumpY = 0; player.vy = 0; }
+  }
+  if (player.sliding > 0) player.sliding -= dt;
+
+  // 生成
+  if (state.dist > nextSpawn) spawnPattern();
+  while (nextBuilding < state.dist + 2600) {
+    buildings.push({
+      pos: 3000 + Math.random() * 900, w: 130 + Math.random() * 130,
+      h: 260 + Math.random() * 300,
+      side: Math.random() < 0.5 ? -1 : 1, off: 30 + Math.random() * 120,
+      tone: Math.random()
+    });
+    nextBuilding += 230 + Math.random() * 160;
+  }
+
+  // 移动与清理
+  for (const o of obstacles) o.d -= state.speed * dt;
+  for (const c of coins) c.d -= state.speed * dt;
+  for (const b of buildings) b.d = b.pos - state.dist;
+  obstacles = obstacles.filter(o => o.d > -140);
+  coins = coins.filter(c => c.d > -60 && !c.got);
+  buildings = buildings.filter(b => b.d > -200);
+
+  // 碰撞判定（到达玩家处）
+  for (const o of obstacles) {
+    if (!o.checked && o.d <= 95) {
+      o.checked = true;
+      if (o.lane === player.lane) {
+        if (o.type === 'barrier' && player.jumpY < 42) { die(); return; }
+        if (o.type === 'gate' && player.sliding <= 0) { die(); return; }
+        if (o.type === 'block') { die(); return; }
+      }
+    }
+  }
+  for (const c of coins) {
+    if (!c.got && c.d <= 110 && c.d > -30 && c.lane === player.lane && player.jumpY < 80) {
+      c.got = true; state.coins++;
+      sndCoin();
+      for (let i = 0; i < 8; i++)
+        particles.push({ x: player.x, y: 520 - (c.h || 30), vx: (Math.random() - .5) * 260, vy: (Math.random() - .5) * 260, t: .5, c: '#ffd166' });
+    }
+  }
+}
+
 function die() {
   state.mode = 'over';
-  sndDie();
+  player.alive = false;
   state.best = Math.max(state.best, Math.floor(state.score));
-  localStorage.setItem('runner-best', state.best);
-  for (let i = 0; i < 30; i++) {
-    const a = Math.random() * 6.28, s = 100 + Math.random() * 300;
-    particles.push({ x: player.x + 15, y: player.y + 20, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 100, t: 1, c: Math.random() < .5 ? '#ff6b6b' : '#fdb927' });
+  localStorage.setItem('rush-best', state.best);
+  sndDie();
+  state.shake = 10; state.flash = 1;
+  for (let i = 0; i < 34; i++) {
+    const a = Math.random() * 6.28, s = 120 + Math.random() * 320;
+    particles.push({ x: player.x, y: 520, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 120, t: 1, c: Math.random() < .5 ? '#ff6b6b' : '#fdb927' });
   }
-  state.shake = 8;
   document.getElementById('finalScore').textContent = Math.floor(state.score);
   const s = Math.floor(state.score);
   let msg;
-  if (s >= 800) msg = '🏆 屋顶传奇！这夜色为你而亮';
-  else if (s >= 400) msg = '🔥 夜行高手，脚步不停';
-  else if (s >= 150) msg = '💪 找到节奏了，继续跑';
-  else msg = '🌙 别急，凌晨的城市才刚刚醒来';
+  if (s >= 1000) msg = '🏆 夜之王者！全城为你熄灯又亮灯';
+  else if (s >= 500) msg = '🔥 狂奔高手，风都追不上你';
+  else if (s >= 200) msg = '💪 节奏找到了，继续冲';
+  else msg = '🌙 别急，夜晚才刚开始';
   msg += '<br>历史最佳：' + state.best;
   document.getElementById('overText').innerHTML = msg;
   document.getElementById('over').classList.remove('hidden');
 }
 
-function update(dt) {
-  state.elapsed += dt;
-  state.speed = Math.min(720, 380 + state.elapsed * 9);
-  state.dist += state.speed * dt;
-  state.score = state.dist / 10 + state.coins * 10;
-
-  // 世界滚动
-  const dx = state.speed * dt;
-  for (const p of platforms) p.x -= dx;
-  for (const o of obstacles) o.x -= dx;
-  for (const c of coins) c.x -= dx;
-
-  platforms = platforms.filter(p => p.x + p.w > -80);
-  obstacles = obstacles.filter(o => o.x > -100);
-  coins = coins.filter(c => c.x > -40 && !c.got);
-  while (platforms[platforms.length - 1].x + platforms[platforms.length - 1].w < W + 300) extendWorld();
-
-  // 玩家物理
-  const wasGround = player.onGround;
-  player.vy += G * dt;
-  player.y += player.vy * dt;
-  if (player.slide > 0) player.slide -= dt;
-  player.runT += dt * (state.speed / 55);
-  player.land *= 0.9;
-
-  // 找脚下平台
-  let ground = null;
-  const cx = player.x + player.w / 2;
-  for (const p of platforms)
-    if (cx > p.x && cx < p.x + p.w) { ground = GROUND_Y; break; }
-
-  if (ground !== null && player.y + player.h >= ground && player.vy >= 0) {
-    player.y = ground - player.h;
-    player.vy = 0;
-    player.onGround = true;
-    player.jumps = 0;
-    if (!wasGround) {
-      player.land = 1;
-      sndLand();
-      for (let i = 0; i < 6; i++)
-        particles.push({ x: player.x + 15, y: ground - 4, vx: (Math.random() - .5) * 140, vy: -Math.random() * 80, t: .4, c: '#8a6fd6' });
-    }
-  } else player.onGround = false;
-
-  // 掉出屏幕
-  if (player.y > H + 40) { die(); return; }
-
-  // 障碍碰撞
-  const ph = player.slide > 0 ? 26 : player.h;
-  const ptop = player.slide > 0 ? player.y + player.h - 26 : player.y;
-  for (const o of obstacles) {
-    if (o.type === 'crate') {
-      if (player.x < o.x + 38 && player.x + player.w > o.x &&
-          ptop < GROUND_Y - 2 && ptop + ph > GROUND_Y - 38) { die(); return; }
-    } else {
-      const dy2 = GROUND_Y - 62 + Math.sin(performance.now() / 300 + o.bob) * 6;
-      if (player.x < o.x + 34 && player.x + player.w > o.x &&
-          ptop < dy2 + 12 && ptop + ph > dy2 - 12) { die(); return; }
-    }
-  }
-
-  // 金币
-  for (const c of coins) {
-    if (c.got) continue;
-    if (Math.hypot(c.x - (player.x + 15), c.y - (player.y + (player.slide > 0 ? 13 : 27))) < 34) {
-      c.got = true;
-      state.coins++;
-      sndCoin();
-      for (let i = 0; i < 8; i++)
-        particles.push({ x: c.x, y: c.y, vx: (Math.random() - .5) * 200, vy: (Math.random() - .5) * 200, t: .5, c: '#ffd166' });
-    }
-  }
-
-  // 高速速度线
-  if (state.speed > 520 && Math.random() < 0.3)
-    speedLines.push({ x: W + 20, y: Math.random() * H * 0.7, len: 60 + Math.random() * 100, t: .4 });
-  for (const l of speedLines) { l.x -= state.speed * 2.2 * dt; l.t -= dt; }
-  speedLines = speedLines.filter(l => l.t > 0);
-}
-
 // ===== 绘制 =====
 function drawSky() {
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  const bg = ctx.createLinearGradient(0, 0, 0, HORIZON + 60);
   bg.addColorStop(0, '#0a0618');
-  bg.addColorStop(0.55, '#1c1038');
-  bg.addColorStop(1, '#2a1650');
+  bg.addColorStop(0.7, '#241145');
+  bg.addColorStop(1, '#4a2a6b');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-  // 月亮
-  ctx.save();
-  ctx.fillStyle = '#f7e8c0';
-  ctx.shadowColor = '#f7e8c0';
-  ctx.shadowBlur = 40;
-  ctx.beginPath(); ctx.arc(650, 90, 34, 0, 7); ctx.fill();
-  ctx.restore();
+  ctx.fillRect(0, 0, W, HORIZON + 60);
   // 星
   for (const s of stars) {
-    ctx.globalAlpha = 0.3 + Math.abs(Math.sin(performance.now() / 900 + s.a * 6)) * 0.5;
+    ctx.globalAlpha = 0.25 + Math.abs(Math.sin(performance.now() / 900 + s.a)) * 0.55;
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
   }
   ctx.globalAlpha = 1;
+  // 月亮
+  ctx.save();
+  ctx.fillStyle = '#f7e8c0';
+  ctx.shadowColor = '#f7e8c0'; ctx.shadowBlur = 50;
+  ctx.beginPath(); ctx.arc(640, 80, 32, 0, 7); ctx.fill();
+  ctx.restore();
+  // 地平线光晕
+  const gl = ctx.createLinearGradient(0, HORIZON - 40, 0, HORIZON + 50);
+  gl.addColorStop(0, 'rgba(253,185,39,0)');
+  gl.addColorStop(0.75, 'rgba(180,100,220,.28)');
+  gl.addColorStop(1, 'rgba(253,185,39,.16)');
+  ctx.fillStyle = gl;
+  ctx.fillRect(0, HORIZON - 40, W, 90);
+  // 远景天际线
+  ctx.fillStyle = '#160d2e';
+  for (let i = 0; i < 14; i++) {
+    const bw = 40 + (i * 37) % 70;
+    const bh = 24 + (i * 53) % 66;
+    ctx.fillRect(i * 62 - 10, HORIZON - bh, bw, bh + 8);
+  }
 }
 
-function drawCity() {
-  // 远景楼群
+function drawRoad() {
+  // 路面
+  ctx.fillStyle = '#241a3f';
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - ROAD_HALF, BOTTOM);
+  ctx.lineTo(W / 2, HORIZON);
+  ctx.lineTo(W / 2 + ROAD_HALF, BOTTOM);
+  ctx.closePath();
+  ctx.fill();
+  // 路边金色护栏
+  ctx.strokeStyle = 'rgba(253,185,39,.85)';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(W / 2 - ROAD_HALF, BOTTOM); ctx.lineTo(W / 2, HORIZON); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W / 2 + ROAD_HALF, BOTTOM); ctx.lineTo(W / 2, HORIZON); ctx.stroke();
+  // 车道虚线（滚动）
   ctx.save();
-  const off1 = (state.dist * 0.15) % 400;
-  ctx.fillStyle = '#171030';
-  for (let i = -1; i < 4; i++) {
-    const bx = i * 400 - off1;
-    for (let j = 0; j < 5; j++) {
-      const bw = 46 + ((i * 7 + j * 13) % 40);
-      const bh = 90 + ((i * 31 + j * 47) % 130);
-      ctx.fillRect(bx + j * 78, 400 - bh, bw, bh);
-    }
+  ctx.strokeStyle = 'rgba(255,255,255,.22)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([26, 30]);
+  ctx.lineDashOffset = (state.dist % 56);
+  for (const k of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(W / 2 + k * ROAD_HALF * 0.62, BOTTOM);
+    ctx.lineTo(W / 2, HORIZON);
+    ctx.stroke();
   }
   ctx.restore();
-  // 中景楼群
-  ctx.save();
-  const off2 = (state.dist * 0.4) % 500;
-  for (let i = -1; i < 3; i++) {
-    const bx = i * 500 - off2;
-    for (let j = 0; j < 4; j++) {
-      const bw = 70 + ((i * 11 + j * 17) % 60);
-      const bh = 150 + ((i * 53 + j * 71) % 160);
-      const x = bx + j * 130, y = 460 - bh;
-      ctx.fillStyle = '#221543';
-      ctx.fillRect(x, y, bw, bh);
-      ctx.fillStyle = 'rgba(253,185,39,.25)';
-      for (let wy = y + 16; wy < 450; wy += 26)
-        for (let wx = x + 10; wx < x + bw - 8; wx += 20)
-          if ((wx + wy) % 3 !== 0) ctx.fillRect(wx, wy, 6, 8);
-    }
+  // 横向流动条纹
+  for (let i = 0; i < 10; i++) {
+    const d = i * 300 - (state.dist % 300);
+    if (d < 0) continue;
+    const p = proj(d);
+    ctx.globalAlpha = 0.08 * p.s;
+    ctx.fillStyle = '#b487e8';
+    ctx.fillRect(W / 2 - ROAD_HALF * p.s, p.gy, ROAD_HALF * 2 * p.s, 2.5 * p.s + 0.6);
   }
-  ctx.restore();
+  ctx.globalAlpha = 1;
 }
 
-function drawPlatforms() {
-  for (const p of platforms) {
-    // 楼体
-    ctx.fillStyle = '#1b1136';
-    ctx.fillRect(p.x, GROUND_Y, p.w, H - GROUND_Y);
-    // 屋顶边缘
-    ctx.fillStyle = '#33205c';
-    ctx.fillRect(p.x, GROUND_Y, p.w, 8);
-    ctx.fillStyle = 'rgba(253,185,39,.6)';
-    ctx.fillRect(p.x, GROUND_Y, p.w, 2.5);
-    // 楼体窗户
-    ctx.fillStyle = 'rgba(180,135,232,.14)';
-    for (let wy = GROUND_Y + 24; wy < H; wy += 30)
-      for (let wx = p.x + 14; wx < p.x + p.w - 10; wx += 26)
-        ctx.fillRect(wx, wy, 8, 10);
+function drawBuildings() {
+  const arr = buildings.slice().sort((a, b) => b.d - a.d);
+  for (const b of arr) {
+    const p = proj(b.d);
+    const w = b.w * p.s;
+    const x = W / 2 + b.side * (ROAD_HALF * 1.12 * p.s + b.off * p.s) + b.side * w / 2;
+    const h = b.h * p.s;
+    ctx.fillStyle = b.tone < 0.5 ? '#1c1136' : '#221543';
+    ctx.fillRect(x - w / 2, p.gy - h, w, h);
+    ctx.fillStyle = 'rgba(253,185,39,.28)';
+    for (let wy = p.gy - h + 10 * p.s; wy < p.gy - 8; wy += 26 * p.s)
+      for (let wx = x - w / 2 + 6 * p.s; wx < x + w / 2 - 4; wx += 18 * p.s)
+        if ((wx * 7 + wy * 3) % 5 > 1.6) ctx.fillRect(wx, wy, 5 * p.s, 7 * p.s);
   }
 }
 
 function drawObstacles() {
-  for (const o of obstacles) {
-    if (o.type === 'crate') {
-      ctx.save();
+  const arr = obstacles.slice().sort((a, b) => b.d - a.d);
+  for (const o of arr) {
+    const p = proj(o.d);
+    const x = laneX(o.lane, p.s);
+    const lw = ROAD_HALF * 0.56 * p.s;
+    if (o.type === 'barrier') {
+      const h = 46 * p.s;
       ctx.fillStyle = '#6b4a2a';
       ctx.strokeStyle = '#3c2814';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.rect(o.x, GROUND_Y - 38, 38, 38); ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = 'rgba(253,185,39,.5)';
-      ctx.beginPath(); ctx.moveTo(o.x + 4, GROUND_Y - 34); ctx.lineTo(o.x + 34, GROUND_Y - 4); ctx.stroke();
-      ctx.restore();
-    } else {
-      const dy = GROUND_Y - 62 + Math.sin(performance.now() / 300 + o.bob) * 6;
-      ctx.save();
-      ctx.shadowColor = '#ff5566';
-      ctx.shadowBlur = 12;
-      ctx.fillStyle = '#2c2440';
-      ctx.strokeStyle = '#55406e';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = Math.max(1, 2 * p.s);
+      ctx.beginPath(); ctx.rect(x - lw / 2, p.gy - h, lw, h); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(253,185,39,.6)';
       ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(o.x, dy - 10, 34, 20, 8);
-      else ctx.rect(o.x, dy - 10, 34, 20);
-      ctx.fill(); ctx.stroke();
+      ctx.moveTo(x - lw / 2 + 4 * p.s, p.gy - h + 5 * p.s);
+      ctx.lineTo(x + lw / 2 - 4 * p.s, p.gy - 5 * p.s);
+      ctx.stroke();
+    } else if (o.type === 'gate') {
+      const top = p.gy - 150 * p.s, bot = p.gy - 62 * p.s;
+      ctx.fillStyle = '#33205c';
+      ctx.strokeStyle = '#55406e';
+      ctx.lineWidth = Math.max(1, 2 * p.s);
+      ctx.beginPath(); ctx.rect(x - lw / 2, top, lw, bot - top); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ff5566';
-      ctx.beginPath(); ctx.arc(o.x + 17, dy, 4, 0, 7); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255,255,255,.3)';
-      ctx.beginPath(); ctx.moveTo(o.x - 6, dy - 14); ctx.lineTo(o.x + 6, dy - 10); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(o.x + 40, dy - 14); ctx.lineTo(o.x + 28, dy - 10); ctx.stroke();
-      ctx.restore();
+      ctx.fillRect(x - lw / 2, bot - 5 * p.s, lw, 5 * p.s);
+      ctx.fillStyle = 'rgba(255,255,255,.25)';
+      ctx.font = (13 * p.s + 4) + 'px ui-rounded, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('↓', x, top + (bot - top) / 2 + 5 * p.s);
+    } else {
+      const h = 128 * p.s;
+      ctx.fillStyle = '#3c2a60';
+      ctx.strokeStyle = '#6b539b';
+      ctx.lineWidth = Math.max(1, 2.5 * p.s);
+      ctx.beginPath(); ctx.rect(x - lw / 2, p.gy - h, lw, h); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,107,107,.8)';
+      ctx.lineWidth = Math.max(1, 3 * p.s);
+      ctx.beginPath();
+      ctx.moveTo(x - lw / 2 + 8 * p.s, p.gy - h + 8 * p.s);
+      ctx.lineTo(x + lw / 2 - 8 * p.s, p.gy - 8 * p.s);
+      ctx.moveTo(x + lw / 2 - 8 * p.s, p.gy - h + 8 * p.s);
+      ctx.lineTo(x - lw / 2 + 8 * p.s, p.gy - 8 * p.s);
+      ctx.stroke();
     }
   }
 }
 
 function drawCoins() {
-  for (const c of coins) {
+  const arr = coins.slice().sort((a, b) => b.d - a.d);
+  for (const c of arr) {
     if (c.got) continue;
-    const bob = Math.sin(performance.now() / 350 + c.x / 40) * 4;
+    const p = proj(c.d);
+    const x = laneX(c.lane, p.s);
+    const y = p.gy - (c.h || 34) * p.s;
+    const r = Math.max(2, 10 * p.s);
     ctx.save();
-    ctx.shadowColor = '#ffd166';
-    ctx.shadowBlur = 10;
+    ctx.shadowColor = '#ffd166'; ctx.shadowBlur = 12 * p.s;
     ctx.fillStyle = '#ffd166';
-    ctx.beginPath(); ctx.arc(c.x, c.y + bob, 9, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#b8860b';
-    ctx.font = '800 11px ui-rounded, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('¥', c.x, c.y + bob + 1);
+    ctx.fillStyle = '#a86e0a';
+    ctx.font = '800 ' + (r + 2) + 'px ui-rounded, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('¥', x, y + 1);
     ctx.restore();
   }
   ctx.textBaseline = 'alphabetic';
 }
 
 function drawPlayer() {
-  const sliding = player.slide > 0;
-  const x = player.x, y = player.y;
-  const bodyH = sliding ? 26 : player.h;
+  const s = proj(40).s;
+  const groundY = HORIZON + (BOTTOM - HORIZON) * s;
+  const x = player.x;
+  const jump = player.jumpY;
+  const sliding = player.sliding > 0;
+  const feetY = groundY - jump;
 
-  // 围巾（飘动）
+  // 影子
+  ctx.save();
+  ctx.globalAlpha = 0.4 * (1 - jump / 220);
+  ctx.fillStyle = '#000';
+  ctx.beginPath(); ctx.ellipse(x, groundY + 6, 26 * s * (1 - jump / 400), 8 * s, 0, 0, 7); ctx.fill();
+  ctx.restore();
+
+  const bodyW = 34 * s, bodyH = (sliding ? 26 : 46) * s;
+  const bodyY = feetY - bodyH - (sliding ? 0 : 10 * s);
+
+  // 围巾（向后飘）
   ctx.save();
   ctx.strokeStyle = '#fdb927';
-  ctx.lineWidth = 7;
   ctx.lineCap = 'round';
+  ctx.lineWidth = 8 * s;
   ctx.beginPath();
-  const sy = sliding ? y + player.h - 14 : y + 12;
-  ctx.moveTo(x + 8, sy);
-  ctx.quadraticCurveTo(x - 22, sy - 6 + Math.sin(performance.now() / 120) * 4, x - 44 - state.speed * 0.03, sy + Math.sin(performance.now() / 150) * 7);
+  ctx.moveTo(x, bodyY + 6 * s);
+  ctx.quadraticCurveTo(
+    x - 6 * s, bodyY + 26 * s + Math.sin(performance.now() / 130) * 4,
+    x - 20 * s, bodyY + 44 * s + Math.sin(performance.now() / 170) * 6
+  );
   ctx.stroke();
   ctx.restore();
 
-  // 腿（跑步动画）
+  // 腿
+  ctx.save();
+  ctx.strokeStyle = '#1d1d1f';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 8 * s;
   if (!sliding) {
-    ctx.save();
-    ctx.strokeStyle = '#1d1d1f';
-    ctx.lineWidth = 7;
-    ctx.lineCap = 'round';
-    const la = player.onGround ? Math.sin(player.runT * 6) * 0.8 : 0.5;
-    const ly = y + bodyH - 12;
-    ctx.beginPath(); ctx.moveTo(x + 12, ly); ctx.lineTo(x + 12 + Math.sin(la) * 13, y + bodyH - Math.abs(Math.cos(la)) * 4); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x + 18, ly); ctx.lineTo(x + 18 - Math.sin(la) * 13, y + bodyH - Math.abs(Math.cos(la)) * 4); ctx.stroke();
-    ctx.restore();
+    const swing = player.jumpY > 4 ? 0.35 : Math.sin(player.runT * 7) * 0.9;
+    ctx.beginPath();
+    ctx.moveTo(x - 8 * s, feetY - 14 * s);
+    ctx.lineTo(x - 8 * s + Math.sin(swing) * 12 * s, feetY - Math.abs(Math.cos(swing)) * 5 * s);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + 8 * s, feetY - 14 * s);
+    ctx.lineTo(x + 8 * s - Math.sin(swing) * 12 * s, feetY - Math.abs(Math.cos(swing)) * 5 * s);
+    ctx.stroke();
   }
+  ctx.restore();
 
-  // 身体
+  // 身体（连帽衫）
   ctx.save();
   ctx.fillStyle = '#552583';
   ctx.strokeStyle = '#3c1a61';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  if (ctx.roundRect) ctx.roundRect(x + 4, y + (sliding ? player.h - 30 : 14), 22, sliding ? 24 : bodyH - 22, 9);
-  else ctx.rect(x + 4, y + 14, 22, bodyH - 22);
+  if (ctx.roundRect) ctx.roundRect(x - bodyW / 2, bodyY, bodyW, bodyH, 10 * s);
+  else ctx.rect(x - bodyW / 2, bodyY, bodyW, bodyH);
   ctx.fill(); ctx.stroke();
+  // 背包
+  ctx.fillStyle = '#fdb927';
+  ctx.globalAlpha = 0.9;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x - bodyW * 0.28, bodyY + bodyH * 0.24, bodyW * 0.56, bodyH * 0.42, 6 * s);
+  else ctx.rect(x - bodyW * 0.28, bodyY + bodyH * 0.24, bodyW * 0.56, bodyH * 0.42);
+  ctx.fill();
   ctx.restore();
 
   // 头
   ctx.save();
   ctx.fillStyle = '#e8b88a';
   ctx.beginPath();
-  ctx.arc(x + 15, y + (sliding ? player.h - 32 : 8), 10, 0, 7);
+  ctx.arc(x, bodyY - 4 * s, 11 * s, 0, 7);
   ctx.fill();
-  // 帽子
-  ctx.fillStyle = '#2a1650';
+  ctx.fillStyle = '#3c1a61';
   ctx.beginPath();
-  ctx.arc(x + 15, y + (sliding ? player.h - 34 : 6), 10, Math.PI, 0);
+  ctx.arc(x, bodyY - 6 * s, 12 * s, Math.PI * 0.95, Math.PI * 2.05);
   ctx.fill();
   ctx.restore();
 }
@@ -464,23 +498,11 @@ function drawParticles(dt) {
   for (const p of particles) {
     p.t -= dt;
     p.x += p.vx * dt; p.y += p.vy * dt;
-    p.vy += 700 * dt;
+    p.vy += 900 * dt;
     ctx.globalAlpha = Math.max(0, p.t * 1.5);
     ctx.fillStyle = p.c;
-    ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, 7); ctx.fill();
   }
-  ctx.globalAlpha = 1;
-}
-
-function drawSpeedLines() {
-  ctx.save();
-  ctx.strokeStyle = 'rgba(253,185,39,.25)';
-  ctx.lineWidth = 2;
-  for (const l of speedLines) {
-    ctx.globalAlpha = l.t * 2;
-    ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(l.x + l.len, l.y); ctx.stroke();
-  }
-  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
@@ -500,13 +522,19 @@ function loop(now) {
     state.shake *= 0.88;
   }
   drawSky();
-  drawCity();
-  drawPlatforms();
+  drawRoad();
+  drawBuildings();
   drawObstacles();
   drawCoins();
   if (state.mode !== 'menu') drawPlayer();
   drawParticles(dt);
-  drawSpeedLines();
+  if (state.flash > 0.02) {
+    ctx.globalAlpha = state.flash;
+    ctx.fillStyle = '#ff3060';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+    state.flash *= 0.9;
+  }
   ctx.restore();
 
   if (state.mode === 'playing') {
@@ -524,18 +552,20 @@ document.getElementById('bestHud').textContent = '最佳 ' + state.best;
 
 function startGame() {
   state.mode = 'playing';
-  state.score = 0; state.dist = 0; state.coins = 0; state.elapsed = 0; state.speed = 380;
-  player.y = GROUND_Y - 54; player.vy = 0; player.slide = 0; player.jumps = 0; player.onGround = true;
-  resetWorld();
+  state.score = 0; state.dist = 0; state.coins = 0; state.elapsed = 0; state.speed = 1000;
+  state.shake = 0; state.flash = 0;
+  player.lane = 1; player.x = W / 2; player.jumpY = 0; player.vy = 0;
+  player.sliding = 0; player.alive = true;
+  obstacles = []; coins = []; buildings = []; particles = [];
+  nextSpawn = 1600; nextBuilding = 0;
   menu.classList.add('hidden');
   over.classList.add('hidden');
   beep(523, .1, 'square', .08);
 }
-
 document.getElementById('startBtn').addEventListener('click', startGame);
 document.getElementById('againBtn').addEventListener('click', startGame);
 
-window.__runner = { state, player, die, obstacles: () => obstacles, coins: () => coins, platforms: () => platforms };
+window.__rush = { state, player, obstacles: () => obstacles, coins: () => coins, die };
 })();
 </script>
 </body>
